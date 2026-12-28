@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">OpenCode 用量</string>
+    <string name="widget_name">OpenCode 用量</string>
+    <string name="widget_description">顯示 OpenCode Go 的額度，以及本月成本、請求數與 Tokens</string>
+    <string name="settings_title">OpenCode 用量設定</string>
+
+    <string name="settings_heading">OpenCode 用量小工具</string>
+    <string name="settings_subtitle">顯示 OpenCode Go 的 5 小時、每週與每月剩餘額度，以及本月成本、請求數與 Tokens。</string>
+    <string name="api_key_label">API Key</string>
+    <string name="api_key_hint">oc_sk_…</string>
+    <string name="show_key">顯示 API Key</string>
+    <string name="api_key_help">在 opencode.ai/console 的 API keys 建立 Personal API key。要同時顯示額度與成本統計，請選 Read only（或 Full access）；只選 Models only 只會顯示額度。Key 只會存在這台裝置的 App 私人空間，僅用於向 OpenCode 查詢用量。</string>
+    <string name="save">儲存並更新</string>
+    <string name="clear_key">清除 API Key</string>
+    <string name="key_saved">已儲存，小工具正在更新</string>
+    <string name="key_cleared">已清除 API Key</string>
+    <string name="error_empty_key">請輸入 API Key</string>
+
+    <string name="widget_title">OpenCode 用量</string>
+    <string name="action_refresh">更新</string>
+    <string name="action_settings">設定</string>
+    <string name="action_refresh_description">立即更新用量</string>
+    <string name="action_settings_description">開啟設定</string>
+    <string name="meter_rolling">5 小時</string>
+    <string name="meter_weekly">每週</string>
+    <string name="meter_monthly">每月</string>
+    <string name="preview_reset_rolling">3 小時 12 分後重置</string>
+    <string name="preview_reset_weekly">5 天 4 小時後重置</string>
+    <string name="preview_reset_monthly">28 天後重置</string>
+    <string name="preview_remaining_82">剩 82%</string>
+    <string name="preview_remaining_64">剩 64%</string>
+    <string name="preview_remaining_71">剩 71%</string>
+    <string name="stats_cost_label">本月成本</string>
+    <string name="stats_requests_label">請求</string>
+    <string name="stats_tokens_label">Tokens</string>
+    <string name="preview_cost">US$0.91</string>
+    <string name="preview_requests">623</string>
+    <string name="preview_tokens">102.4M</string>
+    <string name="preview_footer">更新於 14:32</string>
+
+    <string name="remaining_format">剩 %1$d%%</string>
+    <string name="remaining_limited">已用完</string>
+    <string name="value_placeholder">—</string>
+    <string name="no_data">尚未取得資料</string>
+    <string name="not_configured">尚未設定</string>
+    <string name="footer_no_key">請點「設定」輸入 API Key</string>
+    <string name="footer_loading">更新中…</string>
+    <string name="footer_updated">更新於 %1$s</string>
+    <string name="footer_failed">更新失敗：%1$s</string>
+    <string name="footer_stats_failed">成本統計更新失敗：%1$s</string>
+    <string name="stats_permission_hint">成本統計需 Read only 權限的 Key</string>
+    <string name="err_invalid_key">API Key 無效或已過期</string>
+    <string name="err_forbidden">沒有 Go 訂閱或 Key 權限不足</string>
+    <string name="err_rate_limited">請求太頻繁，請稍後再試</string>
+    <string name="err_network">無法連線，請檢查網路</string>
+    <string name="err_server">伺服器暫時無法使用</string>
+    <string name="err_bad_response">回應格式錯誤</string>
+</resources>
