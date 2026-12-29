@@ -108,6 +108,8 @@ object UsageApi {
                 requestMethod = "GET"
                 connectTimeout = 5_000
                 readTimeout = 5_000
+                instanceFollowRedirects = false
+                useCaches = false
                 setRequestProperty("Authorization", "Bearer $apiKey")
                 setRequestProperty("Accept", accept)
                 setRequestProperty("User-Agent", "opencode-usage-widget/1.0 (Android)")
