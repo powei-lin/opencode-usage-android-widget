@@ -1,8 +1,10 @@
 package dev.opencode.usagewidget
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import java.time.Instant
+import java.util.Base64
 
 class UsageFormatTest {
 
@@ -77,5 +79,54 @@ class UsageFormatTest {
         assertEquals("1.0K", formatCompactCount(1000))
         assertEquals("102.4M", formatCompactCount(102_400_000))
         assertEquals("2.5B", formatCompactCount(2_500_000_000L))
+    }
+
+    @Test
+    fun parsesOpenAiUsageAndConvertsWindows() {
+        val usage = OpenAiUsage.parse(
+            """
+            {"plan_type":"plus","rate_limit":{"allowed":true,"limit_reached":false,
+              "primary_window":{"used_percent":8,"limit_window_seconds":18000,"reset_at":1798680014},
+              "secondary_window":{"used_percent":1,"limit_window_seconds":604800,"reset_at":1799266814}}}
+            """.trimIndent(),
+        )
+
+        assertEquals("plus", usage?.planType)
+        assertEquals(8, usage?.primary?.usedPercent)
+        assertEquals(Instant.ofEpochSecond(1798680014), usage?.primary?.resetsAt)
+        assertEquals(604800L, usage?.secondary?.limitWindowSeconds)
+        assertEquals(92, usage?.primary?.let { usage.toMeter(it).remainingPercent })
+        assertEquals(99, usage?.secondary?.let { usage.toMeter(it).remainingPercent })
+        assertEquals("Plus", openAiPlanLabel(usage?.planType.orEmpty()))
+        assertEquals("5 小時", openAiWindowLabel(18_000))
+        assertEquals("每週", openAiWindowLabel(604_800))
+        assertEquals("30 天", openAiWindowLabel(2_592_000))
+        assertEquals("2 天", openAiWindowLabel(172_800))
+
+        val restored = OpenAiUsage.fromJson(usage?.toJson())
+        assertEquals(usage, restored)
+        assertNull(OpenAiUsage.parse("""{"error":"nope"}"""))
+
+        val limited = OpenAiUsage.parse(
+            """
+            {"plan_type":"free","rate_limit":{"allowed":true,"limit_reached":true,
+              "primary_window":{"used_percent":20,"limit_window_seconds":2592000,"reset_at":1798680014},
+              "secondary_window":null}}
+            """.trimIndent(),
+        )
+        val limitedMeter = limited!!.toMeter(limited.primary!!)
+        assertEquals(true, limitedMeter.isLimited)
+        assertEquals(0, limitedMeter.remainingPercent)
+    }
+
+    @Test
+    fun extractsOpenAiAccountAndExpiryFromJwt() {
+        val payload = """{"exp":1798666659,"https://api.openai.com/auth":{"chatgpt_account_id":"acct-123"}}"""
+        val jwt = "e30." + Base64.getUrlEncoder().withoutPadding().encodeToString(payload.toByteArray()) + ".sig"
+
+        assertEquals("acct-123", jwtAccountId(jwt))
+        assertEquals(1798666659000L, jwtExpiresAtMillis(jwt))
+        assertEquals("", jwtAccountId("not-a-jwt"))
+        assertEquals(0L, jwtExpiresAtMillis("not-a-jwt"))
     }
 }

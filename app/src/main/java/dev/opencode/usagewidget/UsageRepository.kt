@@ -12,6 +12,11 @@ object UsageStore {
     private const val KEY_USAGE_JSON = "usage_json"
     private const val KEY_STATS_JSON = "stats_json"
     private const val KEY_FETCHED_AT = "fetched_at"
+    private const val KEY_OPENAI_ACCESS = "openai_access_token"
+    private const val KEY_OPENAI_REFRESH = "openai_refresh_token"
+    private const val KEY_OPENAI_ACCOUNT = "openai_account_id"
+    private const val KEY_OPENAI_EXPIRES = "openai_expires_at"
+    private const val KEY_OPENAI_USAGE = "openai_usage_json"
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -48,8 +53,52 @@ object UsageStore {
             .apply()
     }
 
-    fun clear(context: Context) {
-        prefs(context).edit().clear().apply()
+    fun clearOpenCode(context: Context) {
+        prefs(context).edit()
+            .remove(KEY_API_KEY).remove(KEY_USAGE_JSON).remove(KEY_STATS_JSON).remove(KEY_FETCHED_AT)
+            .apply()
+    }
+
+    fun openAiTokens(context: Context): OpenAiTokens? {
+        val prefs = prefs(context)
+        val access = prefs.getString(KEY_OPENAI_ACCESS, "").orEmpty()
+        val refresh = prefs.getString(KEY_OPENAI_REFRESH, "").orEmpty()
+        val account = prefs.getString(KEY_OPENAI_ACCOUNT, "").orEmpty()
+        if (access.isEmpty() || refresh.isEmpty() || account.isEmpty()) return null
+        return OpenAiTokens(access, refresh, account, prefs.getLong(KEY_OPENAI_EXPIRES, 0L))
+    }
+
+    fun saveOpenAiTokens(context: Context, tokens: OpenAiTokens, clearUsage: Boolean = false) {
+        val editor = prefs(context).edit()
+            .putString(KEY_OPENAI_ACCESS, tokens.accessToken)
+            .putString(KEY_OPENAI_REFRESH, tokens.refreshToken)
+            .putString(KEY_OPENAI_ACCOUNT, tokens.accountId)
+            .putLong(KEY_OPENAI_EXPIRES, tokens.expiresAtMillis)
+        if (clearUsage) editor.remove(KEY_OPENAI_USAGE)
+        editor.apply()
+    }
+
+    fun replaceOpenAiTokens(context: Context, expectedRefreshToken: String, tokens: OpenAiTokens) {
+        if (openAiTokens(context)?.refreshToken == expectedRefreshToken) {
+            saveOpenAiTokens(context, tokens)
+        }
+    }
+
+    fun clearOpenAi(context: Context) {
+        prefs(context).edit()
+            .remove(KEY_OPENAI_ACCESS).remove(KEY_OPENAI_REFRESH).remove(KEY_OPENAI_ACCOUNT)
+            .remove(KEY_OPENAI_EXPIRES).remove(KEY_OPENAI_USAGE)
+            .apply()
+    }
+
+    fun cachedOpenAiUsage(context: Context): OpenAiUsage? =
+        OpenAiUsage.fromJson(prefs(context).getString(KEY_OPENAI_USAGE, null))
+
+    fun saveOpenAiUsage(context: Context, usage: OpenAiUsage, fetchedAt: Long) {
+        prefs(context).edit()
+            .putString(KEY_OPENAI_USAGE, usage.toJson())
+            .putLong(KEY_FETCHED_AT, fetchedAt)
+            .apply()
     }
 }
 

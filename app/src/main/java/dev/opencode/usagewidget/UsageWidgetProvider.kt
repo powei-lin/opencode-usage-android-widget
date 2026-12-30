@@ -48,28 +48,47 @@ class UsageWidgetProvider : AppWidgetProvider() {
         if (ids.isEmpty()) return
 
         val apiKey = UsageStore.apiKey(context)
-        if (apiKey.isEmpty()) {
+        val openAiTokens = UsageStore.openAiTokens(context)
+        if (apiKey.isEmpty() && openAiTokens == null) {
             renderAll(context, manager, ids)
             return
         }
 
         renderAll(context, manager, ids, loading = true)
 
-        val limitsResult = UsageApi.fetchLimits(apiKey)
-        val statsResult = when {
-            limitsResult is FetchResult.Error &&
-                (limitsResult.failure.kind == FailureKind.INVALID_KEY || limitsResult.failure.kind == FailureKind.NETWORK) ->
-                StatsResult.Error(limitsResult.failure)
-            else -> UsageApi.fetchStats(apiKey)
+        var limitsError: Failure? = null
+        var statsError: Failure? = null
+        if (apiKey.isNotEmpty()) {
+            val limitsResult = UsageApi.fetchLimits(apiKey)
+            val statsResult = when {
+                limitsResult is FetchResult.Error &&
+                    (limitsResult.failure.kind == FailureKind.INVALID_KEY || limitsResult.failure.kind == FailureKind.NETWORK) ->
+                    StatsResult.Error(limitsResult.failure)
+                else -> UsageApi.fetchStats(apiKey)
+            }
+
+            if (UsageStore.apiKey(context) == apiKey) {
+                val fetchedAt = System.currentTimeMillis()
+                if (limitsResult is FetchResult.Success) {
+                    UsageStore.saveUsage(context, limitsResult.rawJson, fetchedAt)
+                }
+                if (statsResult is StatsResult.Success) {
+                    UsageStore.saveStats(context, statsResult.stats, fetchedAt)
+                }
+            }
+            limitsError = (limitsResult as? FetchResult.Error)?.failure
+            statsError = (statsResult as? StatsResult.Error)?.failure
         }
 
-        if (UsageStore.apiKey(context) == apiKey) {
-            val fetchedAt = System.currentTimeMillis()
-            if (limitsResult is FetchResult.Success) {
-                UsageStore.saveUsage(context, limitsResult.rawJson, fetchedAt)
-            }
-            if (statsResult is StatsResult.Success) {
-                UsageStore.saveStats(context, statsResult.stats, fetchedAt)
+        var openAiError: OpenAiErrorKind? = null
+        if (openAiTokens != null) {
+            when (val result = OpenAiUsageApi.fetch(context)) {
+                is OpenAiUsageResult.Success -> {
+                    if (UsageStore.openAiTokens(context)?.accountId == openAiTokens.accountId) {
+                        UsageStore.saveOpenAiUsage(context, result.usage, System.currentTimeMillis())
+                    }
+                }
+                is OpenAiUsageResult.Error -> openAiError = result.kind
             }
         }
 
@@ -77,8 +96,9 @@ class UsageWidgetProvider : AppWidgetProvider() {
             context,
             manager,
             ids,
-            limitsError = (limitsResult as? FetchResult.Error)?.failure,
-            statsError = (statsResult as? StatsResult.Error)?.failure,
+            limitsError = limitsError,
+            statsError = statsError,
+            openAiError = openAiError,
         )
     }
 
@@ -89,12 +109,18 @@ class UsageWidgetProvider : AppWidgetProvider() {
         loading: Boolean = false,
         limitsError: Failure? = null,
         statsError: Failure? = null,
+        openAiError: OpenAiErrorKind? = null,
     ) {
         val hasKey = UsageStore.apiKey(context).isNotEmpty()
         val usage = UsageStore.cachedUsage(context)
         val stats = UsageStore.cachedStats(context)?.takeIf { it.month == YearMonth.now().toString() }
+        val hasOpenAi = UsageStore.openAiTokens(context) != null
+        val openAiUsage = UsageStore.cachedOpenAiUsage(context)
         val fetchedAt = UsageStore.fetchedAt(context)
-        val views = buildViews(context, hasKey, usage, stats, fetchedAt, loading, limitsError, statsError)
+        val views = buildViews(
+            context, hasKey, usage, stats, hasOpenAi, openAiUsage, fetchedAt, loading,
+            limitsError, statsError, openAiError,
+        )
         ids.forEach { manager.updateAppWidget(it, views) }
     }
 
@@ -103,10 +129,13 @@ class UsageWidgetProvider : AppWidgetProvider() {
         hasKey: Boolean,
         usage: Usage?,
         stats: UsageStats?,
+        hasOpenAi: Boolean,
+        openAiUsage: OpenAiUsage?,
         fetchedAt: Long,
         loading: Boolean,
         limitsError: Failure?,
         statsError: Failure?,
+        openAiError: OpenAiErrorKind?,
     ): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_usage)
         val now = Instant.now()
@@ -124,23 +153,20 @@ class UsageWidgetProvider : AppWidgetProvider() {
         )
 
         views.setOnClickPendingIntent(R.id.btn_settings, configIntent)
-        views.setOnClickPendingIntent(R.id.widget_root, if (hasKey) refreshIntent else configIntent)
-        views.setViewVisibility(R.id.btn_refresh, if (hasKey) View.VISIBLE else View.GONE)
-        if (hasKey) views.setOnClickPendingIntent(R.id.btn_refresh, refreshIntent)
+        views.setOnClickPendingIntent(R.id.widget_root, if (hasKey || hasOpenAi) refreshIntent else configIntent)
+        views.setViewVisibility(R.id.btn_refresh, if (hasKey || hasOpenAi) View.VISIBLE else View.GONE)
+        if (hasKey || hasOpenAi) views.setOnClickPendingIntent(R.id.btn_refresh, refreshIntent)
 
         val placeholder = context.getString(if (hasKey) R.string.no_data else R.string.not_configured)
         bindMeter(views, context, R.id.rolling_value, R.id.rolling_bar, R.id.rolling_reset, usage?.rolling, placeholder, now)
         bindMeter(views, context, R.id.weekly_value, R.id.weekly_bar, R.id.weekly_reset, usage?.weekly, placeholder, now)
         bindMeter(views, context, R.id.monthly_value, R.id.monthly_bar, R.id.monthly_reset, usage?.monthly, placeholder, now)
         bindStats(views, context, stats)
+        bindOpenAi(views, context, hasOpenAi, openAiUsage, openAiError, loading, now)
 
         val footerText: String
         val footerColorRes: Int
         when {
-            !hasKey -> {
-                footerText = context.getString(R.string.footer_no_key)
-                footerColorRes = R.color.text_secondary
-            }
             loading -> {
                 footerText = context.getString(R.string.footer_loading)
                 footerColorRes = R.color.text_secondary
@@ -156,6 +182,14 @@ class UsageWidgetProvider : AppWidgetProvider() {
             statsError != null -> {
                 footerText = context.getString(R.string.footer_stats_failed, context.getString(errorMessageRes(statsError)))
                 footerColorRes = R.color.danger
+            }
+            openAiError != null && openAiError != OpenAiErrorKind.AUTH && openAiUsage != null -> {
+                footerText = context.getString(R.string.footer_openai_failed, context.getString(openAiErrorMessageRes(openAiError)))
+                footerColorRes = R.color.danger
+            }
+            !hasKey -> {
+                footerText = context.getString(R.string.footer_no_opencode_key)
+                footerColorRes = R.color.text_secondary
             }
             fetchedAt > 0 -> {
                 footerText = context.getString(R.string.footer_updated, formatUpdatedAt(fetchedAt, now))
@@ -221,6 +255,82 @@ class UsageWidgetProvider : AppWidgetProvider() {
         views.setTextColor(R.id.stats_tokens, context.getColor(colorRes))
     }
 
+    private fun bindOpenAi(
+        views: RemoteViews,
+        context: Context,
+        hasOpenAi: Boolean,
+        usage: OpenAiUsage?,
+        error: OpenAiErrorKind?,
+        loading: Boolean,
+        now: Instant,
+    ) {
+        val primary = usage?.primary
+        val secondary = usage?.secondary
+        val showMeters = hasOpenAi && usage != null && error != OpenAiErrorKind.AUTH &&
+            (primary != null || secondary != null)
+
+        if (showMeters) {
+            val data = usage!!
+            val plan = openAiPlanLabel(data.planType)
+            views.setTextViewText(R.id.openai_plan, plan)
+            views.setViewVisibility(R.id.openai_plan, if (plan.isEmpty()) View.GONE else View.VISIBLE)
+            views.setViewVisibility(R.id.openai_status, View.GONE)
+
+            views.setViewVisibility(R.id.openai_primary_block, if (primary != null) View.VISIBLE else View.GONE)
+            if (primary != null) {
+                views.setTextViewText(R.id.openai_primary_label, openAiWindowLabel(primary.limitWindowSeconds))
+                bindMeter(
+                    views, context, R.id.openai_primary_value, R.id.openai_primary_bar, R.id.openai_primary_reset,
+                    data.toMeter(primary), context.getString(R.string.no_data), now,
+                )
+            }
+            views.setViewVisibility(R.id.openai_secondary_block, if (secondary != null) View.VISIBLE else View.GONE)
+            if (secondary != null) {
+                views.setTextViewText(R.id.openai_secondary_label, openAiWindowLabel(secondary.limitWindowSeconds))
+                bindMeter(
+                    views, context, R.id.openai_secondary_value, R.id.openai_secondary_bar, R.id.openai_secondary_reset,
+                    data.toMeter(secondary), context.getString(R.string.no_data), now,
+                )
+            }
+            return
+        }
+
+        views.setViewVisibility(R.id.openai_plan, View.GONE)
+        views.setViewVisibility(R.id.openai_primary_block, View.GONE)
+        views.setViewVisibility(R.id.openai_secondary_block, View.GONE)
+
+        val statusText: String
+        val statusColorRes: Int
+        when {
+            !hasOpenAi -> {
+                statusText = context.getString(R.string.openai_not_logged_in)
+                statusColorRes = R.color.text_secondary
+            }
+            error == OpenAiErrorKind.AUTH -> {
+                statusText = context.getString(R.string.openai_auth_expired)
+                statusColorRes = R.color.danger
+            }
+            loading -> {
+                statusText = context.getString(R.string.footer_loading)
+                statusColorRes = R.color.text_secondary
+            }
+            error != null -> {
+                statusText = context.getString(
+                    R.string.openai_status_failed,
+                    context.getString(openAiErrorMessageRes(error)),
+                )
+                statusColorRes = R.color.danger
+            }
+            else -> {
+                statusText = context.getString(R.string.no_data)
+                statusColorRes = R.color.text_secondary
+            }
+        }
+        views.setTextViewText(R.id.openai_status, statusText)
+        views.setTextColor(R.id.openai_status, context.getColor(statusColorRes))
+        views.setViewVisibility(R.id.openai_status, View.VISIBLE)
+    }
+
     private fun errorMessageRes(failure: Failure): Int = when (failure.kind) {
         FailureKind.INVALID_KEY -> R.string.err_invalid_key
         FailureKind.FORBIDDEN -> R.string.err_forbidden
@@ -228,6 +338,13 @@ class UsageWidgetProvider : AppWidgetProvider() {
         FailureKind.NETWORK -> R.string.err_network
         FailureKind.SERVER -> R.string.err_server
         FailureKind.BAD_RESPONSE -> R.string.err_bad_response
+    }
+
+    private fun openAiErrorMessageRes(kind: OpenAiErrorKind): Int = when (kind) {
+        OpenAiErrorKind.AUTH -> R.string.openai_err_auth
+        OpenAiErrorKind.NETWORK -> R.string.err_network
+        OpenAiErrorKind.SERVER -> R.string.openai_err_server
+        OpenAiErrorKind.BAD_RESPONSE -> R.string.openai_err_bad_response
     }
 
     companion object {
